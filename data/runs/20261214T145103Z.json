@@ -1,0 +1,14 @@
+{
+  "started_at": "2026-12-14T14:51:02+00:00",
+  "found": 0,
+  "license_rejected": 0,
+  "duplicate": 0,
+  "ai_rejected": 0,
+  "drafts": 0,
+  "errors": [],
+  "source_queries": [
+    "unusual furniture design",
+    "strange design object"
+  ],
+  "finished_at": "2026-12-14T14:51:03+00:00"
+}
