@@ -31,6 +31,13 @@ CATEGORIES = [
     "Антропоморфность", "Масштаб", "Самодельность",
 ]
 SEARCHES = ["chair design", "lamp design", "unusual furniture", "corkscrew design"]
+# Existing, topic-specific Commons categories; no full-text search required.
+FALLBACK_CATEGORIES = [
+    "Category:Chair designs",
+    "Category:Lighting fixture designs",
+    "Category:Design of furniture",
+]
+API_BASE = "https://commons.wikimedia.org/w/api.php"
 
 
 def request_json(url, payload=None, headers=None, timeout=30, retries=2):
@@ -89,6 +96,40 @@ def search_commons(term, limit=8):
         raise ValueError("Commons imageinfo response has no query.pages field")
     pages = image_data["query"]["pages"]
     return [pages[id] for id in ids if id in pages]
+
+
+
+def fetch_imageinfo(pageids):
+    """Fetch image metadata for file pages returned by search/categorymembers."""
+    ids = list(dict.fromkeys(str(x) for x in pageids if x))
+    if not ids:
+        return []
+    params = {
+        "action": "query", "format": "json", "pageids": "|".join(ids),
+        "prop": "imageinfo", "iiprop": "url|extmetadata|mime", "iiurlwidth": "640",
+    }
+    data = request_json(API_BASE + "?" + urllib.parse.urlencode(params))
+    if data.get("error"):
+        raise ValueError(f"Commons imageinfo API: {data['error']}")
+    pages = data.get("query", {}).get("pages", {})
+    return [pages[key] for key in ids if key in pages and "imageinfo" in pages[key]]
+
+
+def category_commons(category, limit=12):
+    """Alternative to CirrusSearch: list directly categorized File pages."""
+    params = {
+        "action": "query", "format": "json", "list": "categorymembers",
+        "cmtitle": category, "cmtype": "file", "cmnamespace": "6",
+        "cmlimit": str(min(max(limit, 1), 50)),
+    }
+    data = request_json(API_BASE + "?" + urllib.parse.urlencode(params))
+    if data.get("error"):
+        raise ValueError(f"Commons categorymembers API: {data['error']}")
+    if "categorymembers" not in data.get("query", {}):
+        raise ValueError("Commons categorymembers response is missing")
+    items = data["query"]["categorymembers"]
+    print(f"Commons category {category!r}: {len(items)} files", flush=True)
+    return fetch_imageinfo([item.get("pageid") for item in items])
 
 
 def accepted_license(meta):
@@ -230,56 +271,79 @@ def main():
 
     results = {
         "started_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-        "found": 0,
-        "license_rejected": 0,
-        "duplicate": 0,
-        "ai_rejected": 0,
-        "drafts": 0,
-        "errors": [],
-        "source_queries": args.search or SEARCHES,
-        "per_query": [],
+        "found": 0, "license_rejected": 0, "duplicate": 0, "ai_rejected": 0,
+        "ai_analyzed": 0, "drafts": 0, "errors": [], "warnings": [],
+        "source_queries": args.search or SEARCHES, "per_query": [],
+        "fallback_used": False, "per_category": [],
     }
-    for query in args.search or SEARCHES:
-        try:
-            files = search_commons(query, args.limit * 3)
-        except Exception as exc:
-            results["errors"].append(f"Commons request failed for {query!r}: {str(exc)[:180]}")
-            results["per_query"].append({"query": query, "found": 0, "status": "error"})
-            continue
-        results["per_query"].append({"query": query, "found": len(files), "status": "ok"})
+    seen_page_ids = set()
+    ai_budget = max(3, min(12, args.limit * 3))
 
-        for file in files:
+    def process_files(files):
+        for page in files:
+            if results["drafts"] >= args.limit or results["ai_analyzed"] >= ai_budget:
+                break
+            page_id = page.get("pageid")
+            if page_id in seen_page_ids:
+                continue
+            seen_page_ids.add(page_id)
             results["found"] += 1
-            candidate = make_candidate(file)
+            candidate = make_candidate(page)
             if candidate is None:
                 results["license_rejected"] += 1
                 continue
             if candidate["source_url"] in known:
                 results["duplicate"] += 1
                 continue
+            results["ai_analyzed"] += 1
             try:
                 candidate = analyze_ai(candidate, api_key, args.model, args.web_search)
             except Exception as exc:
-                results["errors"].append(
-                    "AI error for " + candidate["id"] + ": " + str(exc)[:180]
-                )
+                results["errors"].append("AI error for " + candidate["id"] + ": " + str(exc)[:180])
                 continue
-            ai_result = candidate["ai_result"]
-            if not ai_result.get("interesting") or ai_result.get("score", 0) < 3:
+            answer = candidate["ai_result"]
+            if not answer.get("interesting") or answer.get("score", 0) < 3:
                 results["ai_rejected"] += 1
                 continue
-
             filename = PENDING / (candidate["id"] + ".json")
             filename.write_text(json.dumps(candidate, ensure_ascii=False, indent=2), encoding="utf-8")
             known.add(candidate["source_url"])
             results["drafts"] += 1
-            if results["drafts"] >= args.limit:
-                break
-        if results["drafts"] >= args.limit:
+
+    any_search_failed = False
+    for query in args.search or SEARCHES:
+        if results["drafts"] >= args.limit or results["ai_analyzed"] >= ai_budget:
             break
+        try:
+            files = search_commons(query, args.limit * 3)
+        except Exception as exc:
+            any_search_failed = True
+            results["warnings"].append(f"Commons search failed for {query!r}: {str(exc)[:180]}")
+            results["per_query"].append({"query": query, "found": 0, "status": "error"})
+            continue
+        results["per_query"].append({"query": query, "found": len(files), "status": "ok"})
+        process_files(files)
+
+    # Categorymembers is independent from CirrusSearch, so it remains a useful
+    # fallback if the search engine is busy or doesn't yield suitable drafts.
+    if (any_search_failed or results["drafts"] == 0) and results["drafts"] < args.limit:
+        results["fallback_used"] = True
+        for category in FALLBACK_CATEGORIES:
+            if results["drafts"] >= args.limit or results["ai_analyzed"] >= ai_budget:
+                break
+            try:
+                files = category_commons(category, max(12, args.limit * 5))
+            except Exception as exc:
+                results["warnings"].append(f"Commons category failed for {category!r}: {str(exc)[:180]}")
+                results["per_category"].append({"category": category, "found": 0, "status": "error"})
+                continue
+            results["per_category"].append({"category": category, "found": len(files), "status": "ok"})
+            process_files(files)
 
     if results["found"] == 0:
-        results["errors"].append("No Commons files returned across all searches. Review per_query diagnostics.")
+        results["errors"].append("No Commons files could be retrieved from search or fallback categories")
+    elif results["drafts"] == 0:
+        results["warnings"].append("No drafts generated; review licenses, AI decisions and error counters")
     results["finished_at"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     (RUNS / (stamp + ".json")).write_text(
