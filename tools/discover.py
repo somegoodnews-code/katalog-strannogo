@@ -30,7 +30,7 @@ CATEGORIES = [
     "Гибридность", "Нарушенная функция", "Искажённая форма",
     "Антропоморфность", "Масштаб", "Самодельность",
 ]
-SEARCHES = ["unusual furniture design", "strange design object"]
+SEARCHES = ["chair design", "lamp design", "unusual furniture", "corkscrew design"]
 
 
 def request_json(url, payload=None, headers=None, timeout=30, retries=2):
@@ -60,20 +60,35 @@ def strip_markup(raw):
 
 
 def search_commons(term, limit=8):
-    params = {
-        "action": "query",
-        "format": "json",
-        "generator": "search",
-        "gsrsearch": term,
-        "gsrnamespace": "6",
-        "gsrlimit": str(limit),
-        "prop": "imageinfo",
-        "iiprop": "url|extmetadata|mime",
-        "iiurlwidth": "640",
+    """Search Commons file namespace, then fetch metadata for matching images."""
+    search_params = {
+        "action": "query", "format": "json", "list": "search",
+        "srsearch": term, "srnamespace": "6", "srlimit": str(limit),
     }
-    url = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(params)
-    pages = request_json(url).get("query", {}).get("pages", {})
-    return list(pages.values())
+    search_url = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(search_params)
+    search_data = request_json(search_url)
+    if "error" in search_data:
+        raise ValueError(f"Commons search API error: {search_data['error']}")
+    if "query" not in search_data or "search" not in search_data["query"]:
+        raise ValueError("Commons search response has no query.search field")
+    matches = search_data["query"]["search"]
+    print(f"Commons search {term!r}: {len(matches)} matching files", flush=True)
+    ids = [str(x["pageid"]) for x in matches if x.get("pageid")]
+    if not ids:
+        return []
+
+    image_params = {
+        "action": "query", "format": "json", "pageids": "|".join(ids),
+        "prop": "imageinfo", "iiprop": "url|extmetadata|mime", "iiurlwidth": "640",
+    }
+    image_url = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(image_params)
+    image_data = request_json(image_url)
+    if "error" in image_data:
+        raise ValueError(f"Commons imageinfo API error: {image_data['error']}")
+    if "query" not in image_data or "pages" not in image_data["query"]:
+        raise ValueError("Commons imageinfo response has no query.pages field")
+    pages = image_data["query"]["pages"]
+    return [pages[id] for id in ids if id in pages]
 
 
 def accepted_license(meta):
@@ -222,13 +237,16 @@ def main():
         "drafts": 0,
         "errors": [],
         "source_queries": args.search or SEARCHES,
+        "per_query": [],
     }
     for query in args.search or SEARCHES:
         try:
             files = search_commons(query, args.limit * 3)
         except Exception as exc:
-            results["errors"].append("Commons request failed: " + str(exc)[:180])
+            results["errors"].append(f"Commons request failed for {query!r}: {str(exc)[:180]}")
+            results["per_query"].append({"query": query, "found": 0, "status": "error"})
             continue
+        results["per_query"].append({"query": query, "found": len(files), "status": "ok"})
 
         for file in files:
             results["found"] += 1
@@ -260,6 +278,8 @@ def main():
         if results["drafts"] >= args.limit:
             break
 
+    if results["found"] == 0:
+        results["errors"].append("No Commons files returned across all searches. Review per_query diagnostics.")
     results["finished_at"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     (RUNS / (stamp + ".json")).write_text(
