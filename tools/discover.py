@@ -52,13 +52,22 @@ def search_commons(term, limit=8):
     return list(results.values())
 
 
+
 def accepted_license(meta):
-    license_name=strip_markup(meta.get('LicenseShortName',{}).get('value',''))
-    license_url=meta.get('LicenseUrl',{}).get('value','')
-    norm=license_name.lower().strip()
-    # Deliberately conservative; manually check each approved item's attribution.
-    approved = norm == 'cc0' or norm.startswith('cc by ') or norm.startswith('cc by-sa ') or norm in ('public domain','pd-old','pd-us')
-    return approved,license_name,license_url
+    """Check whether the image has an acceptable free license."""
+    license_name = strip_markup(
+        meta.get("LicenseShortName", {}).get("value", "")
+    )
+    license_url = meta.get("LicenseUrl", {}).get("value", "")
+    norm = re.sub(r"\s+", " ", license_name.lower().strip())
+
+    approved = (
+        bool(re.fullmatch(r"cc0(?: 1\.0)?", norm))
+        or bool(re.fullmatch(r"cc by(?:-sa)? \d+(?:\.\d+)?", norm))
+        or norm in ("public domain", "pd-old", "pd-us")
+    )
+    return approved, license_name, license_url
+
 
 
 def make_candidate(page):
@@ -66,7 +75,9 @@ def make_candidate(page):
     if not info.get('mime','').startswith('image/'):return None
     meta=info.get('extmetadata') or {}
     allowed,lic,lic_url=accepted_license(meta)
-    if not allowed:return None
+    if not allowed:
+    print(f"License rejected: {page.get('title')} | {lic}")
+    return None
     title=page.get('title','')
     file_page='https://commons.wikimedia.org/wiki/'+urllib.parse.quote(title.replace(' ','_'),safe=':()_')
     file_url=info.get('thumburl') or info.get('url')
