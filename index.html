@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#050505">
+  <meta name="description" content="Каталог странного — ИИ-медиа о визуально необычных объектах из реального мира.">
+  <title>Каталог странного</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topbar" id="top">
+      <div class="topbar__meta">ИИ-МЕДИА О ВИЗУАЛЬНО НЕОБЫЧНЫХ ОБЪЕКТАХ ИЗ РЕАЛЬНОГО МИРА</div>
+      <a class="topbar__logo" href="#top" aria-label="Каталог странного"><img src="assets/user-layout/logo.svg" alt="КАТАЛОГ СТРАННОГО"></a>
+      <div class="topbar__meta topbar__meta--right">АРХИВ ВИЗУАЛЬНЫХ АНОМАЛИЙ</div>
+    </header>
+
+    <main class="reader" aria-labelledby="storyHeadline">
+      <button class="nav-arrow nav-arrow--left" id="prevStory" aria-label="Предыдущая находка">←</button>
+
+      <section class="book" id="book">
+        <img class="book__original-frame" src="assets/user-layout/book-frame.webp" alt="" aria-hidden="true">
+        <div class="book__spine" aria-hidden="true"></div>
+        <div class="page page--left">
+          <img class="book__original-page" src="assets/user-layout/left-page.webp" alt="" aria-hidden="true">
+          <div class="page__inner page__inner--dark">
+            <div class="page__header">
+              <div>
+                <div class="page__eyebrow display-font" id="storyRubric">НАХОДКА ДНЯ</div>
+                <div class="page__subeyebrow display-font" id="storyCategoryTop">ИСКАЖЁННАЯ ФОРМА</div>
+              </div>
+              <div class="page__date" id="storyDate">16.11.2026</div>
+            </div>
+
+            <div class="page__columns" id="storyColumns">
+              <p id="storyIntro"></p>
+              <p id="storySecond"></p>
+            </div>
+
+            <div class="page__excerpt" id="storyExcerpt"></div>
+
+            <div class="page__footer-meta">
+              <div>
+                <div class="mini-label">РУБРИКА</div>
+                <div class="mini-value display-font" id="storyRubricBottom">НАХОДКА ДНЯ</div>
+              </div>
+              <div>
+                <div class="mini-label">КАТЕГОРИЯ</div>
+                <div class="mini-value display-font" id="storyCategoryBottom">ИСКАЖЁННАЯ ФОРМА</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="page page--right">
+          <img class="book__original-page" src="assets/user-layout/right-page.webp" alt="" aria-hidden="true">
+          <div class="page__inner page__inner--light">
+            <div class="story-image-wrap" id="imageShell">
+              <img id="storyImage" alt="" decoding="async" referrerpolicy="no-referrer">
+              <div class="story-image-fallback" id="storyArt"></div>
+              <div class="story-title-overlay">
+                <h1 class="display-font" id="storyHeadline">ИНОПЛАНЕТЯНИН НА КУХНЕ</h1>
+              </div>
+            </div>
+            <div class="story-bottomline">
+              <div class="story-bottomline__left">
+                <div class="mini-label">ОБЪЕКТ</div>
+                <div class="mini-value display-font" id="storyName">JUICY SALIF</div>
+              </div>
+              <div class="story-bottomline__right">
+                <div class="mini-label">ТИП СТРАННОСТИ</div>
+                <div class="mini-value display-font" id="storyType">ИСКАЖЁННАЯ ФОРМА</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <button class="nav-arrow nav-arrow--right" id="nextStory" aria-label="Следующая находка">→</button>
+    </main>
+
+    <section class="meta-strip" aria-label="Разделы журнала">
+      <button class="meta-strip__button" data-panel="relatedPanel">ПОХОЖИЕ ОБЪЕКТЫ</button>
+      <button class="meta-strip__button" data-panel="schedulePanel">РУБРИКИ</button>
+      <button class="meta-strip__button" data-panel="calendarPanel">КАЛЕНДАРЬ</button>
+    </section>
+
+    <section class="drawer-area">
+      <div class="drawer" id="relatedPanel">
+        <div class="drawer__head">
+          <h2 class="display-font">ПОХОЖИЕ ОБЪЕКТЫ</h2>
+          <p>Предметы с похожими признаками странности.</p>
+        </div>
+        <div class="related-grid" id="relatedGrid"></div>
+      </div>
+
+      <div class="drawer" id="schedulePanel">
+        <div class="drawer__head">
+          <h2 class="display-font">РЕДАКЦИОННЫЙ РИТМ</h2>
+          <p>Пилотный график публикаций в «Каталоге странного».</p>
+        </div>
+        <div class="schedule-grid">
+          <article class="schedule-item">
+            <div class="schedule-item__day display-font">ПН</div>
+            <div class="schedule-item__title display-font">НАХОДКА ДНЯ</div>
+            <p>Короткая история о вещи, которую хочется рассмотреть дважды.</p>
+            <div class="schedule-item__date" id="nextMon">—</div>
+          </article>
+          <article class="schedule-item">
+            <div class="schedule-item__day display-font">СР</div>
+            <div class="schedule-item__title display-font">НОРМА / СБОЙ</div>
+            <p>Разбор того, как форма и функция расходятся с ожиданием.</p>
+            <div class="schedule-item__date" id="nextWed">—</div>
+          </article>
+          <article class="schedule-item">
+            <div class="schedule-item__day display-font">ПТ</div>
+            <div class="schedule-item__title display-font">ЧТО ЭТО ВООБЩЕ?</div>
+            <p>Сначала загадка, потом объяснение, что именно перед нами.</p>
+            <div class="schedule-item__date" id="nextFri">—</div>
+          </article>
+        </div>
+      </div>
+
+      <div class="drawer" id="calendarPanel">
+        <div class="drawer__head">
+          <h2 class="display-font">АРХИВ ПО ДАТАМ</h2>
+          <p>Открой нужную дату или перейди к публикации из указателя.</p>
+        </div>
+        <div class="calendar-layout">
+          <div class="calendar-card">
+            <div class="calendar-head">
+              <button id="calPrev" aria-label="Предыдущий месяц">←</button>
+              <div class="display-font" id="calendarMonth">НОЯБРЬ 2026</div>
+              <button id="calNext" aria-label="Следующий месяц">→</button>
+            </div>
+            <div class="calendar-weekdays"><span>ПН</span><span>ВТ</span><span>СР</span><span>ЧТ</span><span>ПТ</span><span>СБ</span><span>ВС</span></div>
+            <div class="calendar-cells" id="calendarCells"></div>
+          </div>
+          <div class="archive-list-block">
+            <div class="archive-list-block__top">
+              <span>УКАЗАТЕЛЬ / <b id="countArchive">12</b></span>
+            </div>
+            <div class="category-filters" id="categoryFilters"></div>
+            <div class="directory-list" id="directoryList"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer-note">
+      <p>Материалы пилотного архива демонстрируют формат медиа. Перед выпуском редактор проверяет факты, источники и права на изображения.</p>
+      <div class="footer-links">
+        <a id="sourceLink" target="_blank" rel="noopener noreferrer">ИСТОЧНИК ↗</a>
+        <a id="photoLink" target="_blank" rel="noopener noreferrer" hidden>ФОТО ↗</a>
+      </div>
+    </footer>
+  </div>
+
+  <script src="assets/art.js"></script>
+  <script src="data/posts.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
