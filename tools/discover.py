@@ -1,3 +1,163 @@
+#!/usr/bin/env python3
+"""Find Wikimedia Commons objects and prepare AI drafts for editorial review.
+
+This script never publishes materials. The editor must review and approve them.
+"""
+
+import argparse
+import datetime as dt
+import hashlib
+import html
+import json
+import os
+import pathlib
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+DATA = ROOT / "data"
+PENDING = DATA / "pending"
+RUNS = DATA / "runs"
+USER_AGENT = os.getenv(
+    "COMMONS_USER_AGENT",
+    "KatalogStrannogo/0.1 (educational editorial project; contact: add-email-to-repo)",
+)
+CATEGORIES = [
+    "Гибридность", "Нарушенная функция", "Искажённая форма",
+    "Антропоморфность", "Масштаб", "Самодельность",
+]
+SEARCHES = ["unusual furniture design", "strange design object"]
+
+
+def request_json(url, payload=None, headers=None, timeout=30, retries=2):
+    body = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json",
+            **({"Content-Type": "application/json"} if body else {}),
+            **(headers or {}),
+        },
+    )
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, ValueError):
+            if attempt == retries:
+                raise
+            time.sleep(2 ** attempt)
+
+
+def strip_markup(raw):
+    return html.unescape(re.sub(r"<[^>]+>", " ", raw or "")).strip()
+
+
+def search_commons(term, limit=8):
+    params = {
+        "action": "query",
+        "format": "json",
+        "generator": "search",
+        "gsrsearch": term,
+        "gsrnamespace": "6",
+        "gsrlimit": str(limit),
+        "prop": "imageinfo",
+        "iiprop": "url|extmetadata|mime",
+        "iiurlwidth": "640",
+    }
+    url = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(params)
+    pages = request_json(url).get("query", {}).get("pages", {})
+    return list(pages.values())
+
+
+def accepted_license(meta):
+    """Accept common free licenses; the editor still verifies each file page."""
+    license_name = strip_markup(meta.get("LicenseShortName", {}).get("value", ""))
+    license_url = meta.get("LicenseUrl", {}).get("value", "")
+    norm = re.sub(r"\s+", " ", license_name.casefold().strip())
+    approved = (
+        bool(re.fullmatch(r"cc0(?: 1\.0)?", norm))
+        or bool(re.fullmatch(r"cc by(?:-sa)? \d+(?:\.\d+)?", norm))
+        or norm in ("public domain", "pd-old", "pd-us")
+    )
+    return approved, license_name, license_url
+
+
+def make_candidate(page):
+    info = (page.get("imageinfo") or [{}])[0]
+    if not info.get("mime", "").startswith("image/"):
+        return None
+
+    meta = info.get("extmetadata") or {}
+    allowed, license_name, license_url = accepted_license(meta)
+    if not allowed:
+        print(f"License rejected: {page.get('title', '')} | {license_name or 'unknown'}")
+        return None
+
+    title = page.get("title", "")
+    file_page = "https://commons.wikimedia.org/wiki/" + urllib.parse.quote(
+        title.replace(" ", "_"), safe=":()_"
+    )
+    file_url = info.get("thumburl") or info.get("url")
+    if not title or not file_url:
+        return None
+
+    stable_id = "candidate-" + hashlib.sha256(title.encode()).hexdigest()[:12]
+    return {
+        "id": stable_id,
+        "status": "получен",
+        "name_hint": title.removeprefix("File:"),
+        "source": "Wikimedia Commons",
+        "source_url": file_page,
+        "image_url": file_url,
+        "license_name": license_name,
+        "license_url": license_url,
+        "image_author": strip_markup(meta.get("Artist", {}).get("value", ""))[:300],
+        "image_description": strip_markup(
+            meta.get("ImageDescription", {}).get("value", "")
+        )[:1200],
+        "discovered_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
+def analyze_ai(candidate, api_key, model="gpt-4.1-mini", use_web_search=False):
+    instructions = (
+        "Ты редакционный ассистент медиа «Каталог странного». "
+        "Твоя цель — найти реально визуально необычные предметы, а НЕ просто красивые объекты. "
+        "Оцени находку критично и верни ТОЛЬКО JSON-объект со свойствами: "
+        "interesting (boolean), score (целое 0..5), name, headline, intro, "
+        "paragraphs (массив двух абзацев), category (одно из: "
+        + ", ".join(CATEGORIES)
+        + "), tags (массив из списка), fact_check_needed (массив непроверенных утверждений), note. "
+        "Не выдумывай автора, историю, дату, функцию или разрешения. "
+        "Если объект невозможно опознать — interesting=false. "
+        "Стиль: коротко, любопытно, визуально, без кликбейта. Русский язык. "
+        "Нельзя утверждать, что факт проверен, пока редактор не открыл надёжный источник."
+    )
+    content = [
+        {
+            "type": "input_text",
+            "text": json.dumps(
+                {
+                    "filename": candidate["name_hint"],
+                    "description": candidate["image_description"],
+                    "source_url": candidate["source_url"],
+                    "license": candidate["license_name"],
+                },
+                ensure_ascii=False,
+            ),
+        },
+        {"type": "input_image", "image_url": candidate["image_url"]},
+    ]
+    payload = {
+        "model": model,
+        "instructions": instructions,
         "input": [{"role": "user", "content": content}],
         "max_output_tokens": 900,
     }
